@@ -4,7 +4,9 @@ import { RouterModule } from '@angular/router';
 import { ChangeDetectionStrategy } from '@angular/core';
 import { inject } from '@angular/core';
 import { BooksService } from '../services/books.service';
+import { BookFacadeService } from '../facade/book-facade.service';
 import { Book } from '../models/book.model';
+import { BookFilters } from '../models/book-facade.model';
 import { SearchComponent } from '../../../shared/components/search.component';
 import { DateFormatPipe } from '../../../shared/pipes/date-format.pipe';
 import { TextHighlightDirective } from '../../../shared/directives/text-highlight.directive';
@@ -21,6 +23,20 @@ import { TextHighlightDirective } from '../../../shared/directives/text-highligh
             [searchTerm]="searchTerm()"
             (searchChange)="onSearchChange($event)"
           />
+          <select (change)="onFilterChange($event)" class="filter-select">
+            <option value="">All Genres</option>
+            <option value="Fiction">Fiction</option>
+            <option value="Non-Fiction">Non-Fiction</option>
+            <option value="Mystery">Mystery</option>
+            <option value="Romance">Romance</option>
+            <option value="Sci-Fi">Science Fiction</option>
+            <option value="Fantasy">Fantasy</option>
+          </select>
+          <select (change)="onAvailabilityFilter($event)" class="filter-select">
+            <option value="">All Books</option>
+            <option value="true">Available Only</option>
+            <option value="false">Unavailable Only</option>
+          </select>
           <a routerLink="/books/add" class="btn btn-primary">Add Book</a>
         </div>
       </div>
@@ -74,6 +90,21 @@ import { TextHighlightDirective } from '../../../shared/directives/text-highligh
       display: flex;
       gap: 15px;
       align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .filter-select {
+      padding: 8px 12px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 14px;
+      background: white;
+      cursor: pointer;
+    }
+
+    .filter-select:focus {
+      outline: none;
+      border-color: #007bff;
     }
 
     .book-grid {
@@ -220,25 +251,49 @@ import { TextHighlightDirective } from '../../../shared/directives/text-highligh
 })
 export class BookListComponent {
   private booksService = inject(BooksService);
+  private bookFacade = inject(BookFacadeService);
 
   searchTerm = signal<string>('');
+  filters = signal<BookFilters>({});
 
   books = this.booksService.allBooks;
 
-  filteredBooks = computed(() => {
-    const term = this.searchTerm().toLowerCase();
-    if (!term) return this.books();
+  filteredBooks = signal<Book[]>([]);
 
-    return this.books().filter(book =>
-      book.title.toLowerCase().includes(term) ||
-      book.author.toLowerCase().includes(term) ||
-      book.genre.toLowerCase().includes(term) ||
-      book.isbn.includes(term)
-    );
-  });
+  constructor() {
+    // Initialize with all books
+    this.updateFilteredBooks();
+  }
+
+  private updateFilteredBooks(): void {
+    this.bookFacade.searchBooks(this.searchTerm(), this.filters()).subscribe({
+      next: (books) => {
+        this.filteredBooks.set(books || []);
+      },
+      error: (error) => {
+        console.error('Error filtering books:', error);
+        this.filteredBooks.set(this.booksService.getBooks());
+      }
+    });
+  }
 
   onSearchChange(term: string): void {
     this.searchTerm.set(term);
+    this.updateFilteredBooks();
+  }
+
+  onFilterChange(event: Event): void {
+    const target = event.target as HTMLSelectElement;
+    const genre = target.value;
+    this.filters.update(filters => ({ ...filters, genre: genre || undefined }));
+    this.updateFilteredBooks();
+  }
+
+  onAvailabilityFilter(event: Event): void {
+    const target = event.target as HTMLSelectElement;
+    const available = target.value === '' ? undefined : target.value === 'true';
+    this.filters.update(filters => ({ ...filters, available }));
+    this.updateFilteredBooks();
   }
 
   toggleAvailability(id: number): void {

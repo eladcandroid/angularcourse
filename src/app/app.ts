@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterOutlet, RouterModule, Router } from '@angular/router';
 import { inject } from '@angular/core';
 import { AuthService } from './core/services/auth.service';
+import { LibraryConfigService } from './core/singleton/library-config.service';
 
 @Component({
   selector: 'app-root',
@@ -52,6 +53,14 @@ import { AuthService } from './core/services/auth.service';
               <div class="user-info">
                 <span class="user-name">{{ authService.user()?.username }}</span>
                 <span class="user-role">({{ authService.user()?.role }})</span>
+              </div>
+              <div class="settings-controls">
+                <button (click)="toggleTheme()" class="theme-btn" [title]="'Switch to ' + (libraryConfig.currentTheme() === 'light' ? 'dark' : 'light') + ' theme'">
+                  {{ libraryConfig.currentTheme() === 'light' ? '🌙' : '☀️' }}
+                </button>
+                <div class="library-status" [class.open]="libraryConfig.isLibraryOpen()" [title]="libraryConfig.isLibraryOpen() ? 'Library is open' : 'Library is closed'">
+                  {{ libraryConfig.isLibraryOpen() ? '🏛️ Open' : '🔒 Closed' }}
+                </div>
               </div>
               <button (click)="logout()" class="logout-btn">
                 Logout
@@ -234,10 +243,17 @@ import { AuthService } from './core/services/auth.service';
 })
 export class App {
   protected authService = inject(AuthService);
+  protected libraryConfig = inject(LibraryConfigService);
   private router = inject(Router);
 
   logout(): void {
     this.authService.logout();
     this.router.navigate(['/login']);
+  }
+
+  toggleTheme(): void {
+    const currentTheme = this.libraryConfig.getCurrentTheme();
+    const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+    this.libraryConfig.setTheme(newTheme);
   }
 }

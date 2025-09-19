@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { LoanRecord, NewLoanForm, LendingReport } from '../models/lending.model';
 import { BooksService } from '../../books/services/books.service';
 import { MembersService } from '../../members/services/members.service';
+import { NotificationServiceLocatorService } from '../../../core/notifications/locator/notification-service-locator.service';
 
 @Injectable({
   providedIn: 'root'
@@ -10,6 +11,7 @@ import { MembersService } from '../../members/services/members.service';
 export class LendingService {
   private booksService = inject(BooksService);
   private membersService = inject(MembersService);
+  private notificationLocator = inject(NotificationServiceLocatorService);
 
   private loans = signal<LoanRecord[]>([
     {
@@ -111,6 +113,9 @@ export class LendingService {
       book.title
     );
 
+    // Send loan confirmation notification
+    this.sendLoanConfirmationNotification(newLoan);
+
     return newLoan;
   }
 
@@ -130,6 +135,9 @@ export class LendingService {
 
     // Mark book as available
     this.booksService.toggleAvailability(loan.bookId);
+
+    // Send return confirmation notification
+    this.sendReturnConfirmationNotification(loan);
 
     return true;
   }
@@ -151,6 +159,12 @@ export class LendingService {
           : l
       )
     );
+
+    // Send renewal confirmation notification
+    const updatedLoan = this.loans().find(l => l.id === loanId);
+    if (updatedLoan) {
+      this.sendRenewalConfirmationNotification(updatedLoan);
+    }
 
     return true;
   }
@@ -217,5 +231,169 @@ export class LendingService {
         return loan;
       })
     );
+  }
+
+  sendOverdueNotifications(): void {
+    const overdueLoans = this.overdueLoans();
+    overdueLoans.forEach(loan => {
+      this.sendOverdueNotification(loan);
+    });
+  }
+
+  sendUpcomingDueNotifications(): void {
+    const today = new Date();
+    const threeDaysFromNow = new Date();
+    threeDaysFromNow.setDate(today.getDate() + 3);
+
+    const upcomingDueLoans = this.loans().filter(loan =>
+      loan.status === 'active' &&
+      loan.dueDate > today &&
+      loan.dueDate <= threeDaysFromNow
+    );
+
+    upcomingDueLoans.forEach(loan => {
+      this.sendDueReminderNotification(loan);
+    });
+  }
+
+  private sendLoanConfirmationNotification(loan: LoanRecord): void {
+    const member = this.membersService.getMemberById(loan.memberId);
+    if (!member?.email) return;
+
+    this.notificationLocator.setUserNotificationPreferences(member.email, {
+      email: true,
+      push: true,
+      inApp: true,
+      sms: false,
+      reminderDays: [3, 1]
+    });
+
+    this.notificationLocator.sendNotification(
+      'email',
+      member.email,
+      'book-loan-confirmation',
+      {
+        memberName: loan.memberName,
+        bookTitle: loan.bookTitle,
+        dueDate: loan.dueDate.toLocaleDateString(),
+        loanId: loan.id
+      }
+    ).subscribe({
+      next: (success) => {
+        if (success) {
+          console.log(`📧 Loan confirmation sent to ${member.email}`);
+        }
+      },
+      error: (error) => {
+        console.error('Failed to send loan confirmation:', error);
+      }
+    });
+  }
+
+  private sendReturnConfirmationNotification(loan: LoanRecord): void {
+    const member = this.membersService.getMemberById(loan.memberId);
+    if (!member?.email) return;
+
+    this.notificationLocator.sendNotification(
+      'email',
+      member.email,
+      'book-return-confirmation',
+      {
+        memberName: loan.memberName,
+        bookTitle: loan.bookTitle,
+        returnDate: new Date().toLocaleDateString(),
+        loanId: loan.id
+      }
+    ).subscribe({
+      next: (success) => {
+        if (success) {
+          console.log(`📧 Return confirmation sent to ${member.email}`);
+        }
+      },
+      error: (error) => {
+        console.error('Failed to send return confirmation:', error);
+      }
+    });
+  }
+
+  private sendRenewalConfirmationNotification(loan: LoanRecord): void {
+    const member = this.membersService.getMemberById(loan.memberId);
+    if (!member?.email) return;
+
+    this.notificationLocator.sendNotification(
+      'email',
+      member.email,
+      'book-renewal-confirmation',
+      {
+        memberName: loan.memberName,
+        bookTitle: loan.bookTitle,
+        newDueDate: loan.dueDate.toLocaleDateString(),
+        renewalCount: loan.renewalCount,
+        loanId: loan.id
+      }
+    ).subscribe({
+      next: (success) => {
+        if (success) {
+          console.log(`📧 Renewal confirmation sent to ${member.email}`);
+        }
+      },
+      error: (error) => {
+        console.error('Failed to send renewal confirmation:', error);
+      }
+    });
+  }
+
+  private sendOverdueNotification(loan: LoanRecord): void {
+    const member = this.membersService.getMemberById(loan.memberId);
+    if (!member?.email) return;
+
+    this.notificationLocator.sendNotification(
+      'email',
+      member.email,
+      'book-overdue',
+      {
+        memberName: loan.memberName,
+        bookTitle: loan.bookTitle,
+        dueDate: loan.dueDate.toLocaleDateString(),
+        daysPastDue: Math.ceil((new Date().getTime() - loan.dueDate.getTime()) / (1000 * 3600 * 24)),
+        loanId: loan.id
+      }
+    ).subscribe({
+      next: (success) => {
+        if (success) {
+          console.log(`📧 Overdue notification sent to ${member.email}`);
+        }
+      },
+      error: (error) => {
+        console.error('Failed to send overdue notification:', error);
+      }
+    });
+  }
+
+  private sendDueReminderNotification(loan: LoanRecord): void {
+    const member = this.membersService.getMemberById(loan.memberId);
+    if (!member?.email) return;
+
+    this.notificationLocator.sendNotification(
+      'email',
+      member.email,
+      'book-due-reminder',
+      {
+        memberName: loan.memberName,
+        bookTitle: loan.bookTitle,
+        dueDate: loan.dueDate.toLocaleDateString(),
+        daysUntilDue: Math.ceil((loan.dueDate.getTime() - new Date().getTime()) / (1000 * 3600 * 24)),
+        loanId: loan.id
+      }
+    ).subscribe({
+      next: (success) => {
+        if (success) {
+          console.log(`📧 Due reminder sent to ${member.email}`);
+        }
+      },
+      error: (error) => {
+        console.error('Failed to send due reminder:', error);
+      }
+    });
   }
 }
